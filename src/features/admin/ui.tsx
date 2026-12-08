@@ -2,20 +2,20 @@ import type { ReactNode } from "react";
 import { cn } from "@/lib/cn";
 
 export const adminField =
-  "w-full rounded-[4px] border border-cream/14 bg-ink/50 px-3 py-2.5 font-sans text-[14px] text-cream outline-none transition-[border-color] focus:border-gold scheme-dark";
+  "w-full rounded-lg border border-black/15 bg-white px-3 py-2.5 font-sans text-[14px] text-[#141517] outline-none transition-[border-color] focus:border-[#386d9e] scheme-light";
 
 export const adminButton = (variant: "gold" | "plain" | "danger" = "gold") =>
   cn(
-    "inline-flex cursor-pointer items-center justify-center rounded-full px-5 py-2.5 text-[11px] font-semibold tracking-[1.2px] uppercase transition-colors disabled:cursor-wait disabled:opacity-50",
-    variant === "gold" && "bg-gold text-dark hover:bg-gold-light",
+    "inline-flex cursor-pointer items-center justify-center rounded-lg px-4 py-2 text-xs font-semibold transition-colors disabled:cursor-not-allowed disabled:opacity-50",
+    variant === "gold" && "bg-[#386d9e] text-white hover:bg-[#2e5d89]",
     variant === "plain" && "border border-cream/25 text-cream hover:border-gold hover:text-gold",
     variant === "danger" && "border border-[#e8907f]/50 text-[#e8907f] hover:bg-[#e8907f]/10",
   );
 
 export function Panel({ title, children, className }: { title: string; children: ReactNode; className?: string }) {
   return (
-    <section className={cn("rounded-md bg-charcoal/65 p-5 shadow-form md:p-6", className)}>
-      <h2 className="mb-4 text-[11px] font-semibold tracking-[2px] text-gold uppercase">{title}</h2>
+    <section className={cn("rounded-xl bg-charcoal p-5 shadow-form md:p-6", className)}>
+      <h2 className="mb-4 text-sm font-semibold text-cream">{title}</h2>
       {children}
     </section>
   );
@@ -45,3 +45,13 @@ export function StatusBadge({ status }: { status: string }) {
 }
 
 export const formatDateTime = (iso: string) => new Date(iso).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short", timeZone: "Europe/Lisbon" });
+
+// Titles one of the groups on the booking page (information, management, resources and payment, activity)
+export function SectionHeading({ children, hint }: { children: ReactNode; hint?: string }) {
+  return (
+    <div className="mt-2 flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-cream/12 pb-2">
+      <h2 className="font-serif text-[20px] text-cream">{children}</h2>
+      {hint && <p className="text-[12px] text-muted">{hint}</p>}
+    </div>
+  );
+}

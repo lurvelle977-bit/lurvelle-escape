@@ -5,6 +5,7 @@ import { cn } from "@/lib/cn";
 import { VEHICLE_CATEGORIES } from "@/lib/vehicleCategories";
 import { adminButton, adminField, Panel } from "./ui";
 import { useAdminAction } from "./useAdminAction";
+import PhoneInput from "@/components/ui/PhoneInput";
 
 export const fileField = cn(
   adminField,
@@ -88,7 +89,7 @@ export function DriverForm({ vehicles }: { vehicles: { id: string; name: string;
         }}
       >
         <input name="name" required placeholder="Name" aria-label="Name" className={adminField} />
-        <input name="phone" type="tel" required placeholder="Phone with country code" aria-label="Phone" className={adminField} />
+        <PhoneInput id="driver-phone" name="phone" required placeholder="Phone number" className="rounded-[4px] border border-cream/14 bg-ink/50" />
         <input name="email" type="email" placeholder="Email (optional)" aria-label="Email" className={adminField} />
         <select name="vehicleId" defaultValue="" aria-label="Assigned vehicle" className={adminField}>
           <option value="">{vehicles.length === 0 ? "No vehicles registered yet" : "Assign vehicle (optional)"}</option>

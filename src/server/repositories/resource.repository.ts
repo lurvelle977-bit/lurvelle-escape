@@ -95,6 +95,57 @@ async function deleteRow(client: Queryable, table: ResourceTable, id: string): P
   return { oldPublicId: (removed?.rows[0]?.public_id as string | null) ?? null };
 }
 
+// Locks the row for the rest of the transaction; false when it does not exist
+export async function lockResource(client: Queryable, table: ResourceTable, id: string): Promise<boolean> {
+  const { rows } = await client.query(`SELECT 1 FROM ${table} WHERE id = $1 FOR UPDATE`, [id]);
+  return rows.length > 0;
+}
+
+// Updates only the columns present in `values` (undefined is skipped, null clears). The keys are fixed by the callers
+// in this file, never taken from the request, so building the SET list from them is safe.
+async function updateColumns(client: Queryable, table: ResourceTable, id: string, values: Record<string, unknown>) {
+  const entries = Object.entries(values).filter(([, value]) => value !== undefined);
+  if (entries.length === 0) return;
+  const assignments = entries.map(([column], index) => `${column} = $${index + 2}`);
+  await client.query(`UPDATE ${table} SET ${assignments.join(", ")} WHERE id = $1`, [id, ...entries.map(([, value]) => value)]);
+}
+
+export const updateVehicleFields = (
+  client: Queryable,
+  id: string,
+  c: { name?: string; category?: VehicleCategory; plate?: string; passengerCapacity?: number; isActive?: boolean },
+) =>
+  updateColumns(client, "vehicles", id, {
+    name: c.name,
+    category: c.category,
+    plate: c.plate?.toUpperCase(),
+    passenger_capacity: c.passengerCapacity,
+    is_active: c.isActive,
+  });
+
+export const updateDriverFields = (
+  client: Queryable,
+  id: string,
+  c: { name?: string; phone?: string; email?: string | null; vehicleId?: string | null; isActive?: boolean },
+) => updateColumns(client, "drivers", id, { name: c.name, phone: c.phone, email: c.email, vehicle_id: c.vehicleId, is_active: c.isActive });
+
+// Deactivation keeps the row (and every booking that points at it); returns false when it does not exist
+export async function setActive(client: Queryable, table: ResourceTable, id: string, active: boolean): Promise<boolean> {
+  const { rowCount } = await client.query(`UPDATE ${table} SET is_active = $2 WHERE id = $1`, [id, active]);
+  return (rowCount ?? 0) > 0;
+}
+
+// Live bookings from today on that currently hold this vehicle or driver
+export async function upcomingAssignments(client: Queryable, kind: "vehicle" | "driver", id: string): Promise<{ count: number; largestGroup: number }> {
+  const column = kind === "vehicle" ? "vehicle_id" : "driver_id";
+  const { rows } = await client.query(
+    `SELECT count(*) AS count, COALESCE(max(passengers), 0) AS largest FROM bookings
+     WHERE ${column} = $1 AND deleted_at IS NULL AND travel_date >= CURRENT_DATE AND status = ANY($2)`,
+    [id, ACTIVE_STATUSES],
+  );
+  return { count: Number(rows[0].count), largestGroup: Number(rows[0].largest) };
+}
+
 export const replaceVehicleImage = (client: Queryable, id: string, image: StoredImage) => replaceImage(client, "vehicles", id, image);
 export const replaceDriverImage = (client: Queryable, id: string, image: StoredImage) => replaceImage(client, "drivers", id, image);
 export const deleteVehicle = (client: Queryable, id: string) => deleteRow(client, "vehicles", id);

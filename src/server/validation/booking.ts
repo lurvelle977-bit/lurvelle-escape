@@ -127,3 +127,12 @@ export const alternativeSchema = z
     message: "Propose a new date, vehicle or destination",
     path: ["message"],
   });
+
+// The customer says accept or decline for one specific proposal; what the proposal changes always comes from the stored record
+export const respondAlternativeSchema = z.object({
+  token: z.string().min(10).max(200),
+  alternativeId: uuid,
+  decision: z.enum(["ACCEPT", "DECLINE"]),
+});
+
+export const retryNotificationSchema = z.object({ notificationId: uuid });

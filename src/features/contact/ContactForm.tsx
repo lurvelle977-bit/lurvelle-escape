@@ -5,6 +5,7 @@ import { useState, type FormEvent } from "react";
 import { buttonClasses } from "@/components/ui/Button";
 import { cn } from "@/lib/cn";
 import { formFields, MESSAGE_MAX_LENGTH } from "./fields";
+import PhoneInput from "@/components/ui/PhoneInput";
 
 // How long the "Message sent" confirmation stays visible
 const SENT_DURATION_MS = 2600;
@@ -38,7 +39,7 @@ export default function ContactForm() {
             <label htmlFor={`contact-${field.name}`} className="sr-only">
               {field.label}
             </label>
-            <input
+            {field.type === "tel" ? <PhoneInput id={`contact-${field.name}`} name={field.name} placeholder={field.label} className="peer" /> : <input
               id={`contact-${field.name}`}
               name={field.name}
               type={field.type}
@@ -46,7 +47,7 @@ export default function ContactForm() {
               required={field.required}
               placeholder={field.label}
               className={fieldClasses}
-            />
+            />}
             <Check
               size={14}
               aria-hidden="true"

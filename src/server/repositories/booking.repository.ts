@@ -260,6 +260,36 @@ export async function setAssignment(client: Queryable, id: string, vehicleId: st
   await client.query("UPDATE bookings SET vehicle_id = $2, driver_id = $3 WHERE id = $1", [id, vehicleId, driverId]);
 }
 
+// Applies the date / catalog destination of an accepted alternative. releaseAssignment also clears vehicle and driver
+// (used when they are not free on the new date). A custom destination is replaced by the catalog one.
+export async function applyTripChanges(
+  client: Queryable,
+  id: string,
+  changes: { travelDate?: string | null; destinationId?: string | null; releaseAssignment?: boolean },
+) {
+  await client.query(
+    `UPDATE bookings SET
+       travel_date        = COALESCE($2::date, travel_date),
+       destination_type   = CASE WHEN $3::uuid IS NULL THEN destination_type ELSE 'CATALOG' END,
+       destination_id     = COALESCE($3::uuid, destination_id),
+       custom_destination = CASE WHEN $3::uuid IS NULL THEN custom_destination ELSE NULL END,
+       vehicle_id         = CASE WHEN $4::boolean THEN NULL ELSE vehicle_id END,
+       driver_id          = CASE WHEN $4::boolean THEN NULL ELSE driver_id END
+     WHERE id = $1`,
+    [id, changes.travelDate ?? null, changes.destinationId ?? null, changes.releaseAssignment ?? false],
+  );
+}
+
+// Assigns the vehicle of an accepted alternative. For rides the requested category follows the vehicle the customer agreed to.
+export async function applyVehicle(client: Queryable, id: string, vehicleId: string, category: VehicleCategory) {
+  await client.query(
+    `UPDATE bookings SET vehicle_id = $2,
+       vehicle_category = CASE WHEN booking_type = 'VEHICLE_RIDE' THEN $3 ELSE vehicle_category END
+     WHERE id = $1`,
+    [id, vehicleId, category],
+  );
+}
+
 export async function setQuote(client: Queryable, id: string, amount: number, currency: string) {
   await client.query("UPDATE bookings SET quoted_amount = $2, currency = $3 WHERE id = $1", [id, amount, currency]);
 }

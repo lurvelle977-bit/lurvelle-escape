@@ -81,12 +81,21 @@ export const templates = {
       ],
     }),
 
-  alternative: (b: BookingFacts, message: string, link: string) =>
+  alternative: (b: BookingFacts, message: string, changes: Row[], link: string) =>
     build(`An alternative for your request ${b.reference}`, "We have a suggestion", {
       intro: `Hello ${b.customerName}, we cannot offer exactly what you asked for, so we would like to suggest an alternative.`,
-      rows: [["Our suggestion", message]],
-      cta: { label: "View your request", url: link },
-      outro: "Reply to this email or message us on WhatsApp and we will prepare your quotation.",
+      rows: [...changes, ["Our message", message]],
+      cta: { label: "Review and respond", url: link },
+      outro: "Open your request to accept or decline this suggestion. Accepting does not confirm the booking: we will then prepare your quotation.",
+    }),
+
+  alternativeResponse: (b: BookingFacts, accepted: boolean, changes: Row[], notes: string[], adminUrl: string) =>
+    build(`Alternative ${accepted ? "accepted" : "declined"} ${b.reference}`, `Alternative ${accepted ? "accepted" : "declined"}`, {
+      intro: accepted
+        ? `${b.customerName} accepted the alternative. The booking is back under review: prepare the quotation to continue.`
+        : `${b.customerName} declined the alternative. The original request is unchanged and back under review.`,
+      rows: [["Reference", b.reference], ...changes, ...(notes.length ? ([["Needs attention", notes.join("\n")]] as Row[]) : [])],
+      cta: { label: "Open booking", url: adminUrl },
     }),
 
   quotation: (b: BookingFacts, q: { total: string; included: string; notes: string | null; validUntil: string }, link: string) =>

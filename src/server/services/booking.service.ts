@@ -38,9 +38,15 @@ export async function lockBooking(client: PoolClient, idOrReference: string): Pr
 
 // Every rule a vehicle must satisfy to serve a booking. Used when assigning and when a date or headcount changes,
 // so the server never trusts what the admin UI filtered. Date availability is enforced by the unique indexes.
-export function assertVehicleFits(vehicle: resources.VehicleRecord | null, booking: BookingRecord, passengers: number): asserts vehicle is resources.VehicleRecord {
+// ignoreCategory is for an alternative the customer accepted: a vehicle of another category is the point of the proposal.
+export function assertVehicleFits(
+  vehicle: resources.VehicleRecord | null,
+  booking: BookingRecord,
+  passengers: number,
+  { ignoreCategory = false } = {},
+): asserts vehicle is resources.VehicleRecord {
   if (!vehicle || !vehicle.isActive) throw new AppError("VALIDATION_FAILED", "Choose an active vehicle.", { vehicleId: ["Unavailable vehicle"] });
-  if (booking.vehicleCategory && vehicle.category !== booking.vehicleCategory) {
+  if (!ignoreCategory && booking.vehicleCategory && vehicle.category !== booking.vehicleCategory) {
     throw conflict(
       `${vehicle.name} is a ${VEHICLE_CATEGORIES[vehicle.category]} vehicle, but the customer requested ${VEHICLE_CATEGORIES[booking.vehicleCategory]}.`,
     );
@@ -59,6 +65,8 @@ export async function transition(
   if (!canTransition(booking.status, to)) {
     throw invalidState(`A booking that is ${booking.status.toLowerCase().replace(/_/g, " ")} cannot move to ${to.toLowerCase().replace(/_/g, " ")}.`);
   }
+  // A proposal still waiting for the customer cannot outlive the state it was made in (withdrawn, cancelled, quoted over)
+  if (booking.status === "ALTERNATIVE_PROPOSED") await workflow.supersedePendingAlternatives(client, booking.id);
   await bookings.setStatus(client, booking.id, to, { cancelReason: event.cancelReason });
   await workflow.addEvent(client, {
     bookingId: booking.id,
@@ -141,15 +149,35 @@ export async function listBookings(filters: bookings.ListFilters) {
 export async function getAdminBookingDetail(idOrReference: string) {
   const booking = await bookings.findBooking(db, idOrReference);
   if (!booking) throw notFound();
-  const [events, quotations, payments, notifications, vehicles, drivers] = await Promise.all([
+  const [events, quotations, payments, notifications, alternatives, reached, vehicles, drivers, allVehicles] = await Promise.all([
     workflow.listEvents(db, booking.id),
     workflow.listQuotations(db, booking.id),
     workflow.listPayments(db, booking.id),
     workflow.listNotifications(db, booking.id),
+    workflow.listAlternatives(db, booking.id),
+    workflow.reachedStatuses(db, booking.id),
     resources.availableVehicles(db, booking.travelDate, booking.passengers, booking.id, booking.vehicleCategory),
     resources.availableDrivers(db, booking.travelDate, booking.id),
+    resources.listVehicles(db),
   ]);
-  return { booking, events, quotations, payments, notifications, availability: { vehicles, drivers } };
+  // Vehicles an alternative may suggest: any active vehicle with enough seats (the category may differ from the request)
+  const proposableVehicles = allVehicles.filter((vehicle) => vehicle.isActive && vehicle.passengerCapacity >= booking.passengers);
+  const currentVehicle = booking.vehicleId ? (allVehicles.find((vehicle) => vehicle.id === booking.vehicleId) ?? null) : null;
+  const currentDriver = booking.driverId ? await resources.getDriver(db, booking.driverId) : null;
+  return {
+    booking,
+    events,
+    quotations,
+    payments,
+    notifications,
+    alternatives,
+    reached,
+    currentVehicle,
+    currentDriver,
+    proposableVehicles,
+    canAssign: canAssignResources(booking.status),
+    availability: { vehicles, drivers },
+  };
 }
 
 export type CustomerBookingView = Awaited<ReturnType<typeof getCustomerBooking>>;
@@ -162,6 +190,8 @@ export async function getCustomerBooking(reference: string, token: string | null
   const quotation =
     (await workflow.liveQuotation(db, booking.id)) ?? (await workflow.acceptedQuotation(db, booking.id));
   const payments = booking.status === "PAYMENT_PENDING" ? await workflow.listPayments(db, booking.id) : [];
+  const alternative = booking.status === "ALTERNATIVE_PROPOSED" ? await workflow.pendingAlternative(db, booking.id) : null;
+  const reached = await workflow.reachedStatuses(db, booking.id);
   const assigned = ["CONFIRMED", "SCHEDULED", "COMPLETED"].includes(booking.status);
   return {
     reference: booking.reference,
@@ -174,6 +204,26 @@ export async function getCustomerBooking(reference: string, token: string | null
     notes: booking.notes,
     customerName: booking.customer.name,
     canEdit: CUSTOMER_EDITABLE.includes(booking.status),
+    reached,
+    // The proposal the customer is being asked to answer: what they requested, next to what is now suggested
+    alternative: alternative
+      ? {
+          id: alternative.id,
+          message: alternative.message,
+          original: {
+            destination: booking.destinationName ?? booking.customDestination,
+            travelDate: booking.travelDate,
+            vehicleCategory: booking.vehicleCategory,
+          },
+          proposed: {
+            destination: alternative.proposedDestinationName,
+            travelDate: alternative.proposedTravelDate,
+            vehicle: alternative.proposedVehicleName
+              ? { name: alternative.proposedVehicleName, category: alternative.proposedVehicleCategory, seats: alternative.proposedVehicleCapacity }
+              : null,
+          },
+        }
+      : null,
     vehicle: assigned ? booking.vehicleName : null,
     driver: assigned ? booking.driverName : null,
     quotation: quotation
@@ -261,7 +311,7 @@ export async function changeStatus(idOrReference: string, to: BookingStatus, not
 
 // ---------- Availability and assignment ----------
 
-const canAssignResources = (status: BookingStatus) => status !== "PENDING" && ACTIVE_STATUSES.includes(status);
+export const canAssignResources = (status: BookingStatus) => status !== "PENDING" && ACTIVE_STATUSES.includes(status);
 
 export async function getAvailability(idOrReference: string) {
   const booking = await bookings.findBooking(db, idOrReference);
@@ -300,13 +350,20 @@ export async function assignResources(
     const vehicleId = input.vehicleId === undefined ? booking.vehicleId : input.vehicleId;
     const driverId = input.driverId === undefined ? booking.driverId : input.driverId;
 
+    // A resource that is already on the booking stays valid even if it was deactivated since (history is kept);
+    // only a NEW choice must be active, of the requested category and with enough seats.
+    // The unique indexes below catch a date clash either way.
+    let vehicle: resources.VehicleRecord | null = null;
     if (vehicleId) {
-      // Active, same category as requested, enough seats; the unique indexes below catch a date clash
-      assertVehicleFits(await resources.getVehicle(client, vehicleId), booking, booking.passengers);
+      vehicle = await resources.getVehicle(client, vehicleId);
+      if (vehicleId !== booking.vehicleId) assertVehicleFits(vehicle, booking, booking.passengers);
     }
+    let driver: resources.DriverRecord | null = null;
     if (driverId) {
-      const driver = await resources.getDriver(client, driverId);
-      if (!driver || !driver.isActive) throw new AppError("VALIDATION_FAILED", "Choose an active driver.", { driverId: ["Unavailable driver"] });
+      driver = await resources.getDriver(client, driverId);
+      if (driverId !== booking.driverId && (!driver || !driver.isActive)) {
+        throw new AppError("VALIDATION_FAILED", "Choose an active driver.", { driverId: ["Unavailable driver"] });
+      }
     }
     try {
       // The partial unique indexes make a double booking impossible even if two admins race
@@ -318,8 +375,8 @@ export async function assignResources(
       bookingId: booking.id,
       type: "RESOURCES_ASSIGNED",
       actor,
-      message: "Vehicle / driver assignment updated",
-      metadata: { vehicleId, driverId },
+      message: `Vehicle: ${vehicle ? `${vehicle.name} (${vehicle.plate})` : "none"} · Driver: ${driver ? driver.name : "none"}`,
+      metadata: { vehicleId, driverId, previousVehicleId: booking.vehicleId, previousDriverId: booking.driverId },
     });
     return booking.id;
   });
@@ -353,7 +410,7 @@ export async function proposeAlternative(
   input: { message: string; proposedTravelDate?: string; proposedVehicleId?: string; proposedDestination?: string },
   actor: { type: "ADMIN"; id: string },
 ): Promise<BookingRecord> {
-  const id = await withTransaction(async (client) => {
+  const created = await withTransaction(async (client) => {
     const booking = await lockBooking(client, idOrReference);
     let destinationId: string | undefined;
     if (input.proposedDestination) {
@@ -361,10 +418,21 @@ export async function proposeAlternative(
       if (!row?.active) throw new AppError("VALIDATION_FAILED", "Unknown destination.", { proposedDestination: ["Unknown destination"] });
       destinationId = row.id;
     }
-    if (input.proposedVehicleId && !(await resources.getVehicle(client, input.proposedVehicleId))) {
-      throw new AppError("VALIDATION_FAILED", "Unknown vehicle.", { proposedVehicleId: ["Unknown vehicle"] });
+    if (booking.status !== "UNDER_REVIEW") {
+      throw invalidState(
+        booking.status === "ALTERNATIVE_PROPOSED"
+          ? "An alternative is already waiting for the customer's answer. Return the booking to review first to replace it."
+          : "An alternative can only be suggested while the booking is under review.",
+      );
     }
-    await workflow.addAlternative(client, {
+    if (input.proposedVehicleId) {
+      const vehicle = await resources.getVehicle(client, input.proposedVehicleId);
+      if (!vehicle) throw new AppError("VALIDATION_FAILED", "Unknown vehicle.", { proposedVehicleId: ["Unknown vehicle"] });
+      // The category may differ from the request (that can be the whole point), but the vehicle must be usable
+      assertVehicleFits(vehicle, booking, booking.passengers, { ignoreCategory: true });
+    }
+    await workflow.supersedePendingAlternatives(client, booking.id);
+    const alternativeId = await workflow.addAlternative(client, {
       bookingId: booking.id,
       message: input.message,
       date: input.proposedTravelDate,
@@ -372,10 +440,15 @@ export async function proposeAlternative(
       destinationId,
       adminId: actor.id,
     });
-    await transition(client, booking, "ALTERNATIVE_PROPOSED", actor, { type: "ALTERNATIVE_PROPOSED", message: input.message });
-    return booking.id;
+    await transition(client, booking, "ALTERNATIVE_PROPOSED", actor, {
+      type: "ALTERNATIVE_PROPOSED",
+      message: input.message,
+      metadata: { alternativeId, date: input.proposedTravelDate, destination: input.proposedDestination, vehicleId: input.proposedVehicleId },
+    });
+    return { bookingId: booking.id, alternativeId };
   });
-  const result = (await bookings.findBooking(db, id))!;
-  notifyAlternative(result, input.message);
+  const result = (await bookings.findBooking(db, created.bookingId))!;
+  const alternative = (await workflow.getAlternative(db, created.alternativeId))!;
+  notifyAlternative(result, alternative);
   return result;
 }

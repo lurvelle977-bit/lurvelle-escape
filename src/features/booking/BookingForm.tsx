@@ -7,6 +7,7 @@ import Eyebrow from "@/components/ui/Eyebrow";
 import { cn } from "@/lib/cn";
 import { VEHICLE_CATEGORIES, type VehicleCategory } from "@/lib/vehicleCategories";
 import { fieldClasses } from "@/features/contact/ContactForm";
+import PhoneInput from "@/components/ui/PhoneInput";
 
 type Destination = { id: string; name: string };
 
@@ -280,7 +281,7 @@ export default function BookingForm({
             <input id="booking-email" type="email" required autoComplete="email" placeholder="Your email" value={data.email} onChange={onText("email")} className={fieldClasses} {...aria("email")} />
           </Field>
           <Field id="booking-whatsapp" label="WhatsApp number" error={errors.whatsapp}>
-            <input id="booking-whatsapp" type="tel" required autoComplete="tel" placeholder="WhatsApp, e.g. +351 912 345 678" value={data.whatsapp} onChange={onText("whatsapp")} className={fieldClasses} {...aria("whatsapp")} />
+            <PhoneInput id="booking-whatsapp" name="whatsapp" required placeholder="WhatsApp number" value={data.whatsapp} onChange={(value) => set("whatsapp", value)} className={errors.whatsapp ? "border-[#e8907f]" : ""} />
           </Field>
         </div>
 

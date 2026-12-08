@@ -1,23 +1,18 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import type { FormEvent } from "react";
 import { adminButton, adminField, Panel } from "./ui";
 import { useAdminAction } from "./useAdminAction";
 
-type Resource = { id: string; name: string; label: string };
-
 export type ActionProps = {
   destinations: { id: string; name: string }[];
+  // Active vehicles with enough seats, any category: what an alternative may suggest
+  proposableVehicles: { id: string; label: string }[];
   reference: string;
   status: string;
   paymentStatus: string;
-  travelDate: string;
-  vehicleId: string | null;
-  driverId: string | null;
   currency: string;
   expectedAmount: number | null;
-  vehicles: Resource[];
-  drivers: Resource[];
 };
 
 function Feedback({ error, done }: { error: string; done: string }) {
@@ -32,23 +27,22 @@ function Feedback({ error, done }: { error: string; done: string }) {
 const number = (form: FormData, key: string) => Number(form.get(key));
 const text = (form: FormData, key: string) => String(form.get(key) ?? "");
 
-// All lifecycle actions for one booking. Which panels appear depends on the status, but the server enforces the rules too.
+// The actions that are valid for the booking's current status. Which panels appear depends on the status, but the
+// server enforces the same rules (status transitions, quotation and payment services), so a hidden action is also refused there.
 export default function BookingActions(props: ActionProps) {
   const { reference, status } = props;
   const api = `/api/bookings/${reference}`;
   const review = useAdminAction();
-  const assign = useAdminAction();
   const alternative = useAdminAction();
+  const withdraw = useAdminAction();
   const quote = useAdminAction();
   const instructions = useAdminAction();
   const received = useAdminAction();
   const confirm = useAdminAction();
+  const complete = useAdminAction();
   const close = useAdminAction();
-  const [vehicleId, setVehicleId] = useState(props.vehicleId ?? "");
-  const [driverId, setDriverId] = useState(props.driverId ?? "");
 
   const open = !["CANCELLED", "COMPLETED"].includes(status);
-  const canAssign = ["UNDER_REVIEW", "ALTERNATIVE_PROPOSED", "QUOTED", "QUOTE_ACCEPTED", "PAYMENT_PENDING", "PAYMENT_RECEIVED"].includes(status);
   const canQuote = ["UNDER_REVIEW", "ALTERNATIVE_PROPOSED", "QUOTED"].includes(status);
 
   const submitQuote = (event: FormEvent<HTMLFormElement>) => {
@@ -67,7 +61,7 @@ export default function BookingActions(props: ActionProps) {
   return (
     <div className="grid gap-5">
       {status === "PENDING" && (
-        <Panel title="Review">
+        <Panel title="Start review">
           <p className="mb-3 text-[13px] text-sand">New request. Start the review to check availability and prepare a quotation.</p>
           <button type="button" disabled={review.busy} className={adminButton()} onClick={() => review.run("PATCH", `${api}/status`, { status: "UNDER_REVIEW" }, "Review started")}>
             Start review
@@ -76,35 +70,9 @@ export default function BookingActions(props: ActionProps) {
         </Panel>
       )}
 
-      {canAssign && (
-        <Panel title="Vehicle & driver">
-          <p className="mb-3 text-[13px] text-sand">Only vehicles of the requested category with enough seats and drivers that are free on {props.travelDate} are listed.</p>
-          <div className="grid gap-3 md:grid-cols-2">
-            <div>
-              <label htmlFor="vehicle" className="sr-only">Vehicle</label>
-              <select id="vehicle" value={vehicleId} onChange={(event) => setVehicleId(event.target.value)} className={adminField}>
-                <option value="">No vehicle</option>
-                {props.vehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}
-              </select>
-            </div>
-            <div>
-              <label htmlFor="driver" className="sr-only">Driver</label>
-              <select id="driver" value={driverId} onChange={(event) => setDriverId(event.target.value)} className={adminField}>
-                <option value="">No driver</option>
-                {props.drivers.map((driver) => <option key={driver.id} value={driver.id}>{driver.label}</option>)}
-              </select>
-            </div>
-          </div>
-          {props.vehicles.length === 0 && <p className="mt-3 text-[12px] text-muted">No vehicle is available for this date. Add vehicles under Vehicles &amp; drivers, or suggest an alternative.</p>}
-          <button type="button" disabled={assign.busy} className={`${adminButton()} mt-4`} onClick={() => assign.run("POST", `${api}/assignment`, { vehicleId: vehicleId || null, driverId: driverId || null }, "Assignment saved")}>
-            Save assignment
-          </button>
-          <Feedback {...assign} />
-        </Panel>
-      )}
-
       {status === "UNDER_REVIEW" && (
         <Panel title="Suggest an alternative">
+          <p className="mb-3 text-[13px] text-sand">Use this when the request cannot be met as asked. The customer accepts or declines on their booking page; nothing changes until they answer.</p>
           <form
             className="grid gap-3"
             onSubmit={(event) => {
@@ -114,25 +82,42 @@ export default function BookingActions(props: ActionProps) {
                 message: text(form, "message"),
                 proposedTravelDate: text(form, "proposedTravelDate") || undefined,
                 proposedDestination: text(form, "proposedDestination") || undefined,
+                proposedVehicleId: text(form, "proposedVehicleId") || undefined,
               }, "Alternative sent to the customer");
             }}
           >
-            <textarea name="message" required rows={3} minLength={5} placeholder="Message to the customer" className={adminField} />
-            <div className="grid gap-3 md:grid-cols-2">
+            <textarea name="message" required rows={3} minLength={5} placeholder="Message to the customer: explain what you suggest and why" aria-label="Message to the customer" className={adminField} />
+            <div className="grid gap-3 md:grid-cols-3">
               <input name="proposedTravelDate" type="date" className={adminField} aria-label="Proposed date" />
               <select name="proposedDestination" className={adminField} aria-label="Proposed destination" defaultValue="">
                 <option value="">Same destination</option>
                 {props.destinations.map((destination) => <option key={destination.id} value={destination.id}>{destination.name}</option>)}
               </select>
+              <select name="proposedVehicleId" className={adminField} aria-label="Proposed vehicle" defaultValue="">
+                <option value="">No vehicle change</option>
+                {props.proposableVehicles.map((vehicle) => <option key={vehicle.id} value={vehicle.id}>{vehicle.label}</option>)}
+              </select>
             </div>
+            <p className="text-[12px] text-muted">Pick at least one change. A proposed vehicle is only assigned if the customer accepts and it is still free on the travel date.</p>
             <div><button type="submit" disabled={alternative.busy} className={adminButton("plain")}>Send alternative</button></div>
           </form>
           <Feedback {...alternative} />
         </Panel>
       )}
 
+      {status === "ALTERNATIVE_PROPOSED" && (
+        <Panel title="Waiting for the customer">
+          <p className="text-[13px] text-sand">The proposal and its status are shown under Alternative proposals. Once the customer answers, the booking returns to review automatically. You can also withdraw the proposal or go straight to a quotation below.</p>
+          <button type="button" disabled={withdraw.busy} className={`${adminButton("plain")} mt-3`} onClick={() => withdraw.run("PATCH", `${api}/status`, { status: "UNDER_REVIEW", note: "Alternative withdrawn" }, "Proposal withdrawn. The booking is back under review.")}>
+            Withdraw proposal
+          </button>
+          <Feedback {...withdraw} />
+        </Panel>
+      )}
+
       {canQuote && (
-        <Panel title={status === "QUOTED" ? "Revise quotation" : "Create quotation"}>
+        <Panel title={status === "QUOTED" ? "Revise quotation" : "Prepare quotation"}>
+          {status === "QUOTED" && <p className="mb-3 text-[13px] text-sand">The customer has the quotation shown under Quotation. Sending a revision replaces it; the earlier version stays in the history.</p>}
           <form className="grid gap-3" onSubmit={submitQuote}>
             <div className="grid gap-3 md:grid-cols-4">
               <input name="amount" type="number" step="0.01" min="0.01" required placeholder="Amount" aria-label="Amount" className={adminField} />
@@ -142,7 +127,7 @@ export default function BookingActions(props: ActionProps) {
             </div>
             <textarea name="includedServices" required rows={3} minLength={3} placeholder="Included services" className={adminField} />
             <textarea name="notes" rows={2} placeholder="Notes (optional)" className={adminField} />
-            <div><button type="submit" disabled={quote.busy} className={adminButton()}>Send quotation</button></div>
+            <div><button type="submit" disabled={quote.busy} className={adminButton()}>{status === "QUOTED" ? "Send revised quotation" : "Send quotation"}</button></div>
           </form>
           <Feedback {...quote} />
         </Panel>
@@ -166,7 +151,7 @@ export default function BookingActions(props: ActionProps) {
       )}
 
       {status === "PAYMENT_PENDING" && (
-        <Panel title="Record payment received">
+        <Panel title="Verify payment">
           <p className="mb-3 text-[13px] text-sand">
             Record a payment only after you have checked the money arrived. Expected amount: <strong className="text-cream">{props.currency} {props.expectedAmount?.toFixed(2)}</strong>.
           </p>
@@ -209,7 +194,7 @@ export default function BookingActions(props: ActionProps) {
 
       {status === "PAYMENT_RECEIVED" && (
         <Panel title="Confirm booking">
-          <p className="mb-3 text-[13px] text-sand">Payment is verified. Confirming needs a vehicle and a driver, schedules the trip and notifies the customer.</p>
+          <p className="mb-3 text-[13px] text-sand">Payment is verified. Confirming needs a vehicle and a driver (assign them under Vehicle &amp; driver), schedules the trip and notifies the customer.</p>
           <button type="button" disabled={confirm.busy} className={adminButton()} onClick={() => confirm.run("POST", `${api}/confirm`, undefined, "Booking confirmed and scheduled")}>
             Confirm booking
           </button>
@@ -217,8 +202,18 @@ export default function BookingActions(props: ActionProps) {
         </Panel>
       )}
 
+      {status === "SCHEDULED" && (
+        <Panel title="Complete trip">
+          <p className="mb-3 text-[13px] text-sand">The trip is scheduled. Mark it completed once it has taken place; this closes the booking.</p>
+          <button type="button" disabled={complete.busy} className={adminButton()} onClick={() => complete.run("PATCH", `${api}/status`, { status: "COMPLETED" }, "Marked as completed")}>
+            Mark completed
+          </button>
+          <Feedback {...complete} />
+        </Panel>
+      )}
+
       {open && (
-        <Panel title="Close booking">
+        <Panel title="Cancel booking">
           <form
             className="grid gap-3"
             onSubmit={(event) => {
@@ -229,14 +224,7 @@ export default function BookingActions(props: ActionProps) {
             }}
           >
             <input name="note" placeholder="Cancellation reason" aria-label="Cancellation reason" className={adminField} />
-            <div className="flex flex-wrap gap-3">
-              <button type="submit" disabled={close.busy} className={adminButton("danger")}>Cancel booking</button>
-              {status === "SCHEDULED" && (
-                <button type="button" disabled={close.busy} className={adminButton("plain")} onClick={() => close.run("PATCH", `${api}/status`, { status: "COMPLETED" }, "Marked as completed")}>
-                  Mark completed
-                </button>
-              )}
-            </div>
+            <div><button type="submit" disabled={close.busy} className={adminButton("danger")}>Cancel booking</button></div>
           </form>
           <Feedback {...close} />
         </Panel>

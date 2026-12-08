@@ -20,3 +20,23 @@ export const driverSchema = z.object({
   email: email.optional(),
   vehicleId: z.uuid("Choose a valid vehicle").optional(),
 });
+
+// Multipart forms post booleans as the strings "true" / "false"
+const boolish = z.preprocess((value) => (value === "true" ? true : value === "false" ? false : value), z.boolean({ error: "Choose active or inactive" }));
+
+// Editing sends only what changed: every field is optional, and anything sent is validated like on creation
+export const vehicleUpdateSchema = vehicleSchema.partial().extend({ isActive: boolish.optional() });
+
+// A blank email or vehicle clears the value
+const clearable = <T extends z.ZodType>(schema: T) => z.union([z.literal("").transform(() => null), schema]).nullable().optional();
+
+export const driverUpdateSchema = z.object({
+  name: text("Name", 2, 120).optional(),
+  phone: phone.optional(),
+  email: clearable(email),
+  vehicleId: clearable(z.uuid("Choose a valid vehicle")),
+  isActive: boolish.optional(),
+});
+
+export type VehicleUpdate = z.output<typeof vehicleUpdateSchema>;
+export type DriverUpdate = z.output<typeof driverUpdateSchema>;

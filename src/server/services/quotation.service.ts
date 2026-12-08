@@ -44,7 +44,7 @@ export async function createQuotation(idOrReference: string, input: QuotationInp
 export async function respondToQuotation(reference: string, token: string, decision: "ACCEPT" | "REJECT") {
   if (!isValidCustomerToken(reference, token)) throw notFound();
 
-  const bookingId = await withTransaction(async (client) => {
+  const { bookingId, quotationId } = await withTransaction(async (client) => {
     const booking = await lockBooking(client, reference);
     if (booking.status !== "QUOTED") throw invalidState("There is no quotation waiting for your answer.");
     const quotation = await workflow.liveQuotation(client, booking.id, true);
@@ -71,10 +71,10 @@ export async function respondToQuotation(reference: string, token: string, decis
         cancelReason: "Quotation declined by customer",
       });
     }
-    return booking.id;
+    return { bookingId: booking.id, quotationId: quotation.id };
   });
 
   const booking = (await bookings.findBooking(db, bookingId))!;
-  notifyQuoteResponse(booking, decision === "ACCEPT");
+  notifyQuoteResponse(booking, decision === "ACCEPT", quotationId);
   return booking;
 }

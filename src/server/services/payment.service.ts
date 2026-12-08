@@ -9,7 +9,7 @@ const cents = (amount: number) => Math.round(amount * 100);
 
 // Admin sends payment instructions for the accepted quotation. Booking moves to PAYMENT_PENDING.
 export async function sendPaymentInstructions(idOrReference: string, instructions: string, adminId: string) {
-  const { id, amount } = await withTransaction(async (client) => {
+  const { id, amount, paymentId } = await withTransaction(async (client) => {
     const booking = await lockBooking(client, idOrReference);
     if (!["QUOTE_ACCEPTED", "PAYMENT_PENDING"].includes(booking.status)) {
       throw invalidState("Payment instructions can only be sent after the customer accepted the quotation.");
@@ -20,7 +20,7 @@ export async function sendPaymentInstructions(idOrReference: string, instruction
     const actor = { type: "ADMIN", id: adminId } as const;
     // Re-sending replaces the earlier (still unpaid) instructions
     await workflow.cancelOpenPayments(client, booking.id);
-    await workflow.insertPendingPayment(client, {
+    const paymentId = await workflow.insertPendingPayment(client, {
       bookingId: booking.id,
       quotationId: quotation.id,
       amount: quotation.totalAmount,
@@ -35,10 +35,10 @@ export async function sendPaymentInstructions(idOrReference: string, instruction
     } else {
       await workflow.addEvent(client, { bookingId: booking.id, type: "PAYMENT_INSTRUCTIONS_SENT", actor, message: "Payment instructions re-sent", metadata });
     }
-    return { id: booking.id, amount: quotation.totalAmount };
+    return { id: booking.id, amount: quotation.totalAmount, paymentId };
   });
   const booking = (await bookings.findBooking(db, id))!;
-  notifyPaymentInstructions(booking, amount, instructions);
+  notifyPaymentInstructions(booking, amount, instructions, paymentId);
   return booking;
 }
 
