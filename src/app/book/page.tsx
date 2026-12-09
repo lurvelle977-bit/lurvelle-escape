@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Footer from "@/components/layout/Footer";
 import Navbar from "@/components/layout/Navbar";
-import SectionHeader from "@/components/ui/SectionHeader";
+import Eyebrow from "@/components/ui/Eyebrow";
 import BookingForm from "@/features/booking/BookingForm";
 import { VEHICLE_CATEGORY_KEYS } from "@/lib/vehicleCategories";
 import { db } from "@/server/db/pool";
@@ -23,14 +23,16 @@ export default async function BookPage({ searchParams }: PageProps<"/book">) {
   return (
     <>
       <Navbar page="destinations" />
-      <main className="site-container pt-[110px] pb-20 lg:pt-[170px] lg:pb-[110px]">
-        <div className="mx-auto max-w-[760px]">
-          <SectionHeader eyebrow="Booking request" title="Plan your escape" />
-          <p className="mt-4 mb-10 max-w-[480px] text-sm leading-[1.8] text-pretty text-muted md:text-[14.5px]">
-            Send us your request and our team will check availability and reply with a quotation. Nothing is charged or confirmed until you accept.
-          </p>
+      <main className="site-container pt-[104px] pb-20 lg:pt-[140px] lg:pb-[110px]">
+        <div className="mx-auto max-w-[1120px]">
+          <header className="mb-9 lg:mb-12">
+            <Eyebrow>Booking request</Eyebrow>
+            <h1 className="mt-3 font-serif text-[34px] leading-[1.1] font-medium text-cream lg:text-[44px]">
+              Plan your <em className="text-gold">escape</em>
+            </h1>
+          </header>
           <BookingForm
-            destinations={tours.map(({ id, name }) => ({ id, name }))}
+            destinations={tours.map(({ id, name, image, cost, durationHours, region }) => ({ id, name, image, cost, durationHours, region }))}
             vehicleCategories={vehicleCategories}
             initialDestination={typeof destination === "string" ? destination : undefined}
           />
