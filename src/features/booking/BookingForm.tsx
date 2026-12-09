@@ -1,71 +1,30 @@
 "use client";
 
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useState, type ChangeEvent, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type CSSProperties, type FormEvent } from "react";
 import { buttonClasses } from "@/components/ui/Button";
-import Eyebrow from "@/components/ui/Eyebrow";
-import { cn } from "@/lib/cn";
+import { prefersReducedMotion } from "@/lib/motion";
 import { VEHICLE_CATEGORIES, type VehicleCategory } from "@/lib/vehicleCategories";
-import { fieldClasses } from "@/features/contact/ContactForm";
-import PhoneInput from "@/components/ui/PhoneInput";
+import { ContactStep, DestinationStep, DetailsStep, ServiceStep } from "./BookingSteps";
+import StepRail from "./StepRail";
+import TripSummary, { TripSummaryCompact } from "./TripSummary";
+import { FIELD_STEP, initialData, STEPS, validateStep, type Destination, type FieldErrors, type FormData } from "./lib/steps";
 
-type Destination = { id: string; name: string };
-
-type FormData = {
-  bookingType: "" | "tour" | "vehicle";
-  vehicleCategory: "" | VehicleCategory;
-  destinationType: "" | "catalog" | "custom";
-  destination: string;
-  customDestination: string;
-  travelDate: string;
-  pickupLocation: string;
-  passengers: number;
-  notes: string;
-  name: string;
-  email: string;
-  whatsapp: string;
-};
-
-const initialData: FormData = {
-  bookingType: "",
-  vehicleCategory: "",
-  destinationType: "",
-  destination: "",
-  customDestination: "",
-  travelDate: "",
-  pickupLocation: "",
-  passengers: 1,
-  notes: "",
-  name: "",
-  email: "",
-  whatsapp: "",
-};
-
-type FieldErrors = Partial<Record<string, string[]>>;
-
-const choiceClasses = (active: boolean) =>
-  cn(
-    "cursor-pointer rounded-[4px] border px-4 py-[14px] text-center text-[13px] transition-colors duration-300",
-    active ? "border-gold bg-gold/12 text-cream" : "border-cream/20 text-sand hover:border-gold/60",
-  );
-
-function Field({ id, label, error, children }: { id: string; label: string; error?: string[]; children: ReactNode }) {
+// The step title with its last word in gold, like the headings elsewhere on the site
+function StepTitle({ text }: { text: string }) {
+  const match = text.match(/^(.*\s)([^\s]+?)([?.!]*)$/);
+  if (!match) return <>{text}</>;
   return (
-    <div>
-      <label htmlFor={id} className="sr-only">
-        {label}
-      </label>
-      {children}
-      {error?.[0] && (
-        <p id={`${id}-error`} role="alert" className="mt-1.5 text-[12px] text-[#e8907f]">
-          {error[0]}
-        </p>
-      )}
-    </div>
+    <>
+      {match[1]}
+      <em className="text-gold">{match[2]}</em>
+      {match[3]}
+    </>
   );
 }
 
-// Booking request form: choose a service and destination, then trip and contact details, review, and submit.
+// Booking request wizard: service, destination, trip details, contact, then send. The request is the same as always; the page only asks for it one question at a time.
 export default function BookingForm({
   destinations,
   initialDestination,
@@ -76,34 +35,57 @@ export default function BookingForm({
   vehicleCategories: VehicleCategory[];
 }) {
   const router = useRouter();
+  // Arriving from a destination on the destinations page means a tour to that place, so the first two questions are already answered
   const preset = destinations.some((entry) => entry.id === initialDestination) ? initialDestination! : "";
-  const [data, setData] = useState<FormData>({ ...initialData, destinationType: preset ? "catalog" : "", destination: preset });
-  const [step, setStep] = useState<"edit" | "review">("edit");
-  const [submitting, setSubmitting] = useState(false);
+  const [data, setData] = useState<FormData>(() => ({
+    ...initialData,
+    bookingType: preset ? "tour" : "",
+    destinationType: preset ? "catalog" : initialDestination === "custom" ? "custom" : "",
+    destination: preset,
+  }));
+  const [stepIndex, setStepIndex] = useState(preset ? 2 : 0);
+  const [reached, setReached] = useState(preset ? 2 : 0);
+  // Which way the visitor is travelling, so the next step slides in from that side
+  const [direction, setDirection] = useState<1 | -1>(1);
   const [errors, setErrors] = useState<FieldErrors>({});
   const [formError, setFormError] = useState("");
+  const [submitting, setSubmitting] = useState(false);
   // One key per form visit lets the server ignore accidental double submissions
   const [idempotencyKey] = useState(() => crypto.randomUUID());
+  const [today] = useState(() => new Date().toISOString().slice(0, 10));
 
-  const today = new Date().toISOString().slice(0, 10);
-  const destinationName = destinations.find((entry) => entry.id === data.destination)?.name;
+  const wizardRef = useRef<HTMLDivElement>(null);
+  const headingRef = useRef<HTMLHeadingElement>(null);
+  const movedRef = useRef(false);
 
-  const set = <K extends keyof FormData>(key: K, value: FormData[K]) => setData((previous) => ({ ...previous, [key]: value }));
-  const onText = (key: keyof FormData) => (event: ChangeEvent<HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement>) =>
-    set(key, event.target.value as never);
-  const aria = (name: string) => (errors[name] ? { "aria-invalid": true, "aria-describedby": `booking-${name}-error` } : {});
+  const step = STEPS[stepIndex];
+  const last = stepIndex === STEPS.length - 1;
+  const destination = destinations.find((entry) => entry.id === data.destination);
+  const vehicleLabel = data.vehicleCategory ? VEHICLE_CATEGORIES[data.vehicleCategory] : undefined;
 
-  const handleReview = (event: FormEvent<HTMLFormElement>) => {
-    event.preventDefault();
+  // Editing a field clears its error
+  const set = useCallback(<K extends keyof FormData>(key: K, value: FormData[K]) => {
+    setData((previous) => ({ ...previous, [key]: value }));
+    setErrors((previous) => (previous[key] ? { ...previous, [key]: undefined } : previous));
+  }, []);
+
+  const goTo = (index: number) => {
+    setDirection(index >= stepIndex ? 1 : -1);
     setFormError("");
-    if (!data.bookingType) return setErrors({ bookingType: ["Choose a service"] });
-    if (data.bookingType === "vehicle" && !data.vehicleCategory) return setErrors({ vehicleCategory: ["Choose a vehicle category"] });
-    if (!data.destinationType) return setErrors({ destinationType: ["Choose how you would like to pick your destination"] });
     setErrors({});
-    setStep("review");
+    movedRef.current = true;
+    setStepIndex(index);
   };
 
-  const handleSubmit = async () => {
+  // After a step change, move focus to the new question (so keyboard and screen-reader users land on it) and keep it in view
+  useEffect(() => {
+    if (!movedRef.current) return;
+    headingRef.current?.focus({ preventScroll: true });
+    const wizard = wizardRef.current;
+    if (wizard && wizard.getBoundingClientRect().top < 80) wizard.scrollIntoView({ block: "start", behavior: prefersReducedMotion() ? "auto" : "smooth" });
+  }, [stepIndex]);
+
+  const submit = async () => {
     if (submitting) return;
     setSubmitting(true);
     setFormError("");
@@ -121,8 +103,15 @@ export default function BookingForm({
         return;
       }
       if (result?.error?.details) {
-        setErrors(result.error.details);
-        setStep("edit");
+        // Show the problem where it can be fixed: the earliest step that has an error
+        const details = result.error.details as FieldErrors;
+        setErrors(details);
+        const target = Math.min(...Object.keys(details).map((field) => STEPS.findIndex((candidate) => candidate.id === FIELD_STEP[field])).filter((index) => index >= 0));
+        if (Number.isFinite(target)) {
+          setDirection(-1);
+          movedRef.current = true;
+          setStepIndex(target);
+        }
       }
       setFormError(result?.error?.message ?? "We could not send your request. Please try again.");
     } catch {
@@ -131,174 +120,90 @@ export default function BookingForm({
     setSubmitting(false);
   };
 
-  const formClasses = "md:rounded-md md:bg-charcoal/65 md:px-7 md:pt-8 md:pb-7 md:shadow-form lg:px-11 lg:pt-11 lg:pb-10";
+  const handleNext = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const found = validateStep(step.id, data, today);
+    if (Object.keys(found).length > 0) {
+      setErrors(found);
+      // Put the cursor on the first field that needs attention
+      requestAnimationFrame(() => document.querySelector<HTMLElement>("[aria-invalid='true']")?.focus());
+      return;
+    }
+    setErrors({});
+    if (last) {
+      void submit();
+      return;
+    }
+    setReached((previous) => Math.max(previous, stepIndex + 1));
+    goTo(stepIndex + 1);
+  };
 
-  if (step === "review") {
-    const rows: [string, string][] = [
-      ["Service", data.bookingType === "tour" ? "Tour package" : "Vehicle / ride"],
-      ...(data.bookingType === "vehicle" && data.vehicleCategory ? ([["Vehicle category", VEHICLE_CATEGORIES[data.vehicleCategory]]] as [string, string][]) : []),
-      ["Destination", data.destinationType === "catalog" ? (destinationName ?? "") : data.customDestination],
-      ["Travel date", data.travelDate],
-      ["Pickup", data.pickupLocation],
-      ["Passengers", String(data.passengers)],
-      ["Notes", data.notes || "—"],
-      ["Name", data.name],
-      ["Email", data.email],
-      ["WhatsApp", data.whatsapp],
-    ];
-    return (
-      <div className={formClasses}>
-        <Eyebrow>Review your request</Eyebrow>
-        <dl className="mt-6 grid gap-4">
-          {rows.map(([label, value]) => (
-            <div key={label} className="grid grid-cols-[110px_1fr] gap-3 border-b border-cream/10 pb-3 text-[14px]">
-              <dt className="text-muted">{label}</dt>
-              <dd className="break-words whitespace-pre-line text-cream">{value}</dd>
-            </div>
-          ))}
-        </dl>
-        <p className="mt-5 text-[13px] leading-[1.7] text-muted">
-          This sends a request for review — it is not a confirmed booking. We will contact you about availability and pricing.
-        </p>
-        {formError && (
-          <p role="alert" className="mt-4 text-[13px] text-[#e8907f]">
-            {formError}
-          </p>
-        )}
-        <div className="mt-6 flex flex-col gap-3 sm:flex-row">
-          <button type="button" disabled={submitting} onClick={() => setStep("edit")} className={buttonClasses("light", "px-8 py-[15px] disabled:opacity-50")}>
-            Edit details
-          </button>
-          <button type="button" disabled={submitting} onClick={handleSubmit} className={buttonClasses("gold", "px-8 py-[15px] disabled:cursor-wait disabled:opacity-60")}>
-            {submitting ? "Sending…" : "Send booking request"}
-          </button>
-        </div>
-      </div>
-    );
-  }
+  const summaryProps = { data, destination, vehicleLabel, passengersKnown: reached >= 2 };
 
   return (
-    <form onSubmit={handleReview} noValidate={false} className={formClasses}>
-      <div className="flex flex-col gap-[26px] md:gap-[18px]">
-        <fieldset>
-          <legend className="sr-only">Service</legend>
-          <div className="grid grid-cols-2 gap-3">
-            <button type="button" aria-pressed={data.bookingType === "tour"} onClick={() => setData((previous) => ({ ...previous, bookingType: "tour", vehicleCategory: "" }))} className={choiceClasses(data.bookingType === "tour")}>
-              Tour package
-            </button>
-            <button type="button" aria-pressed={data.bookingType === "vehicle"} onClick={() => set("bookingType", "vehicle")} className={choiceClasses(data.bookingType === "vehicle")}>
-              Vehicle / ride
-            </button>
-          </div>
-          {errors.bookingType && <p role="alert" className="mt-1.5 text-[12px] text-[#e8907f]">{errors.bookingType[0]}</p>}
-        </fieldset>
+    <div ref={wizardRef} className="grid scroll-mt-28 gap-8 lg:grid-cols-[minmax(0,1fr)_400px] lg:gap-14">
+      <div>
+        <StepRail current={stepIndex} reached={reached} onGo={goTo} />
+        {/* Announces each step to screen readers */}
+        <p className="sr-only" aria-live="polite">
+          Step {stepIndex + 1} of {STEPS.length}: {step.label}
+        </p>
 
-        {data.bookingType === "vehicle" && (
-          <Field id="booking-vehicleCategory" label="Vehicle category" error={errors.vehicleCategory}>
-            <select id="booking-vehicleCategory" required value={data.vehicleCategory} onChange={onText("vehicleCategory")} className={cn(fieldClasses, "appearance-none")} {...aria("vehicleCategory")}>
-              <option value="" className="bg-charcoal">Choose a vehicle</option>
-              {vehicleCategories.map((key) => (
-                <option key={key} value={key} className="bg-charcoal">
-                  {VEHICLE_CATEGORIES[key]}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-
-        <fieldset>
-          <legend className="sr-only">Destination</legend>
-          <div className="grid grid-cols-2 gap-3">
-            <button type="button" aria-pressed={data.destinationType === "catalog"} onClick={() => set("destinationType", "catalog")} className={choiceClasses(data.destinationType === "catalog")}>
-              From our destinations
-            </button>
-            <button type="button" aria-pressed={data.destinationType === "custom"} onClick={() => set("destinationType", "custom")} className={choiceClasses(data.destinationType === "custom")}>
-              Custom destination
-            </button>
-          </div>
-          {errors.destinationType && <p role="alert" className="mt-1.5 text-[12px] text-[#e8907f]">{errors.destinationType[0]}</p>}
-        </fieldset>
-
-        {data.destinationType === "catalog" && (
-          <Field id="booking-destination" label="Destination" error={errors.destination}>
-            <select id="booking-destination" required value={data.destination} onChange={onText("destination")} className={cn(fieldClasses, "appearance-none")} {...aria("destination")}>
-              <option value="" className="bg-charcoal">Choose a destination</option>
-              {destinations.map((entry) => (
-                <option key={entry.id} value={entry.id} className="bg-charcoal">
-                  {entry.name}
-                </option>
-              ))}
-            </select>
-          </Field>
-        )}
-
-        {data.destinationType === "custom" && (
-          <Field id="booking-customDestination" label="Describe your destination" error={errors.customDestination}>
-            <textarea
-              id="booking-customDestination"
-              required
-              rows={3}
-              maxLength={500}
-              placeholder="Where would you like to go?"
-              value={data.customDestination}
-              onChange={onText("customDestination")}
-              className={cn(fieldClasses, "block resize-none")}
-              {...aria("customDestination")}
-            />
-          </Field>
-        )}
-
-        <div className="grid gap-[26px] md:grid-cols-2 md:gap-[18px]">
-          <Field id="booking-travelDate" label="Travel date" error={errors.travelDate}>
-            <input id="booking-travelDate" type="date" required min={today} value={data.travelDate} onChange={onText("travelDate")} className={cn(fieldClasses, "scheme-dark")} {...aria("travelDate")} />
-          </Field>
-          <Field id="booking-passengers" label="Number of passengers" error={errors.passengers}>
-            <input
-              id="booking-passengers"
-              type="number"
-              required
-              min={1}
-              max={60}
-              inputMode="numeric"
-              placeholder="Passengers"
-              value={data.passengers}
-              onChange={(event) => set("passengers", Number(event.target.value))}
-              className={fieldClasses}
-              {...aria("passengers")}
-            />
-          </Field>
+        {/* Small screens: the trip so far, as a one-line card above the question */}
+        <div className="mt-6 lg:hidden">
+          <TripSummaryCompact {...summaryProps} />
         </div>
 
-        <Field id="booking-pickupLocation" label="Pickup location" error={errors.pickupLocation}>
-          <input id="booking-pickupLocation" type="text" required maxLength={300} placeholder="Pickup location" value={data.pickupLocation} onChange={onText("pickupLocation")} className={fieldClasses} {...aria("pickupLocation")} />
-        </Field>
+        <form onSubmit={handleNext} noValidate className="mt-8">
+          <div key={step.id} className="animate-step-in" style={{ "--step-shift": `${direction * 16}px` } as CSSProperties}>
+            <h2 ref={headingRef} tabIndex={-1} className="font-serif text-[30px] leading-[1.1] font-medium text-cream outline-none md:text-[38px]">
+              <StepTitle text={step.title} />
+            </h2>
 
-        <Field id="booking-name" label="Your name" error={errors.name}>
-          <input id="booking-name" type="text" required autoComplete="name" placeholder="Your name" value={data.name} onChange={onText("name")} className={fieldClasses} {...aria("name")} />
-        </Field>
-        <div className="grid gap-[26px] md:grid-cols-2 md:gap-[18px]">
-          <Field id="booking-email" label="Your email" error={errors.email}>
-            <input id="booking-email" type="email" required autoComplete="email" placeholder="Your email" value={data.email} onChange={onText("email")} className={fieldClasses} {...aria("email")} />
-          </Field>
-          <Field id="booking-whatsapp" label="WhatsApp number" error={errors.whatsapp}>
-            <PhoneInput id="booking-whatsapp" name="whatsapp" required placeholder="WhatsApp number" value={data.whatsapp} onChange={(value) => set("whatsapp", value)} className={errors.whatsapp ? "border-[#e8907f]" : ""} />
-          </Field>
-        </div>
+            <div className="mt-7">
+              {step.id === "service" && <ServiceStep data={data} errors={errors} set={set} vehicleCategories={vehicleCategories} />}
+              {step.id === "destination" && <DestinationStep data={data} errors={errors} set={set} destinations={destinations} />}
+              {step.id === "details" && <DetailsStep data={data} errors={errors} set={set} today={today} />}
+              {step.id === "contact" && <ContactStep data={data} errors={errors} set={set} />}
+            </div>
+          </div>
 
-        <Field id="booking-notes" label="Additional notes" error={errors.notes}>
-          <textarea id="booking-notes" rows={3} maxLength={2000} placeholder="Anything we should know? (optional)" value={data.notes} onChange={onText("notes")} className={cn(fieldClasses, "block resize-none")} {...aria("notes")} />
-        </Field>
+          {formError && (
+            <p role="alert" className="mt-6 text-[13px] text-[#e8907f]">
+              {formError}
+            </p>
+          )}
 
-        {formError && (
-          <p role="alert" className="text-[13px] text-[#e8907f]">
-            {formError}
-          </p>
-        )}
+          {last && <p className="mt-6 text-[12.5px] leading-[1.7] text-muted">Sending this asks us to review your trip. It is not a confirmed booking, and nothing is charged until you accept your quotation.</p>}
 
-        <button type="submit" className={buttonClasses("gold", "mt-2 px-9 py-[17px] md:mt-1.5 md:rounded-[4px] md:py-[18px] md:font-bold md:tracking-[2px]")}>
-          Review request
-        </button>
+          <div className="mt-9 flex items-center justify-between gap-4">
+            {stepIndex > 0 ? (
+              <button
+                type="button"
+                disabled={submitting}
+                onClick={() => goTo(stepIndex - 1)}
+                className="inline-flex cursor-pointer items-center gap-2 rounded-full px-3 py-2 text-[13px] text-sand outline-none transition-[color,transform] duration-150 hover:text-cream focus-visible:ring-2 focus-visible:ring-cream/60 active:scale-[0.97] disabled:opacity-50"
+              >
+                <ArrowLeft size={16} aria-hidden="true" />
+                Back
+              </button>
+            ) : (
+              <span />
+            )}
+            <button type="submit" disabled={submitting} className={buttonClasses("gold", "gap-2.5 px-9 py-[16px] active:scale-[0.97] disabled:cursor-wait disabled:opacity-60")}>
+              {last ? (submitting ? "Sending…" : "Send request") : "Continue"}
+              {!last && <ArrowRight size={16} aria-hidden="true" />}
+            </button>
+          </div>
+        </form>
       </div>
-    </form>
+
+      {/* Desktop: the trip fills in beside the questions */}
+      <div className="hidden lg:block">
+        <div className="sticky top-[100px] max-h-[calc(100svh-120px)] overflow-y-auto [scrollbar-width:none]">
+          <TripSummary {...summaryProps} />
+        </div>
+      </div>
+    </div>
   );
 }

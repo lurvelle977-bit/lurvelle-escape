@@ -10,6 +10,7 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { v2 as cloudinary } from "cloudinary";
 import pg from "pg";
+import { sslOption } from "./lib/pg-connection.mjs";
 
 const args = process.argv.slice(2);
 const flags = new Set(args.filter((arg) => arg.startsWith("--")));
@@ -66,7 +67,7 @@ for (const { folder, file } of found) {
 }
 
 if (flags.has("--db") && !flags.has("--dry-run") && urls.size > 0) {
-  const client = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === "true" ? true : undefined });
+  const client = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: sslOption(process.env.DATABASE_SSL, process.env.DATABASE_SSL_CA) });
   await client.connect();
   try {
     for (const [slug, { secureUrl, publicId }] of urls) {

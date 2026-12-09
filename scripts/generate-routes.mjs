@@ -3,13 +3,14 @@
 // Destinations without a precomputed route still work: the map draws a straight dashed line instead.
 import { readFile, writeFile } from "node:fs/promises";
 import pg from "pg";
+import { sslOption } from "./lib/pg-connection.mjs";
 
 const FILTERS_FILE = new URL("../src/features/destinations/data/filters.ts", import.meta.url);
 const OUTPUT_FILE = new URL("../src/features/destinations/data/routes.json", import.meta.url);
 const OSRM_URL = "https://router.project-osrm.org/route/v1/driving";
 
 // Read slugs and coordinates from the destinations table
-const client = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === "true" ? true : undefined });
+const client = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: sslOption(process.env.DATABASE_SSL, process.env.DATABASE_SSL_CA) });
 await client.connect();
 const tours = (await client.query("SELECT slug, lon, lat FROM destinations WHERE is_active ORDER BY sort_order")).rows.map((row) => ({
   id: row.slug,

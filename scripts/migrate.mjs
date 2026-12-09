@@ -4,6 +4,7 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import pg from "pg";
+import { sslOption } from "./lib/pg-connection.mjs";
 
 const dir = path.join(path.dirname(fileURLToPath(import.meta.url)), "..", "db", "migrations");
 
@@ -14,7 +15,7 @@ if (!process.env.DATABASE_URL) {
 
 const client = new pg.Client({
   connectionString: process.env.DATABASE_URL,
-  ssl: process.env.DATABASE_SSL === "true" ? true : undefined,
+  ssl: sslOption(process.env.DATABASE_SSL, process.env.DATABASE_SSL_CA),
 });
 
 await client.connect();

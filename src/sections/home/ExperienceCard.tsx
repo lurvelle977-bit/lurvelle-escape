@@ -1,62 +1,70 @@
+import { ArrowUpRight, Clock } from "lucide-react";
 import Image from "next/image";
 import Link from "next/link";
 import { BOOKING_HREF } from "@/config/site";
 import { formatDuration, formatPrice, type Experience } from "@/content/tours";
 import { cn } from "@/lib/cn";
 
-type ExperienceCardProps = {
-  tour: Experience;
-  featured?: boolean;
-};
+// Opens the booking form with this experience already chosen (cards without a destination open it blank)
+export function bookingHref(tour: Experience) {
+  return tour.slug ? `${BOOKING_HREF}?destination=${encodeURIComponent(tour.slug)}` : BOOKING_HREF;
+}
 
-// Tour card with a photo (featured = large card spanning two rows on desktop)
-export default function ExperienceCard({ tour, featured = false }: ExperienceCardProps) {
+// One experience. With a photo it leads with the picture; without one it leads with the typography, so it never shows an empty box.
+// The whole card is a single link: one tab stop, one large touch target.
+export default function ExperienceCard({ tour, index, featured = false }: { tour: Experience; index: number; featured?: boolean }) {
+  const hasPhoto = Boolean(tour.image);
   return (
     <Link
-      href={BOOKING_HREF}
+      href={bookingHref(tour)}
+      aria-label={`Request ${tour.name}`}
       className={cn(
-        "group flex flex-col text-inherit hover:text-inherit",
-        featured ? "col-span-2 mb-7 lg:col-span-1 lg:row-span-2 lg:mb-0" : "mb-[26px] lg:mb-10",
+        "group flex flex-col overflow-hidden rounded-[4px] border border-cream/10 bg-dark text-inherit transition-[border-color,transform] duration-300 hover:border-gold/50 hover:text-inherit active:scale-[0.99]",
+        featured && "md:col-span-2 lg:col-span-3",
+        featured && hasPhoto && "lg:grid lg:grid-cols-[1.35fr_1fr]",
       )}
     >
-      {/* Photo with slow zoom on hover */}
-      <div className={cn("overflow-hidden rounded-[2px]", featured && "lg:flex lg:flex-1 lg:flex-col")}>
-        <div
-          className={cn(
-            "ease-lux relative transition-transform duration-800 group-hover:scale-[1.04]",
-            featured ? "h-[300px] md:h-[420px] lg:h-auto lg:min-h-[420px] lg:flex-1" : "h-[130px] md:h-[210px] lg:aspect-[3/2] lg:h-auto",
-          )}
-        >
-          {tour.image && (
-            <Image
-              src={tour.image}
-              alt={tour.name}
-              fill
-              sizes={featured ? "(min-width: 1024px) 40vw, 100vw" : "(min-width: 1024px) 25vw, 50vw"}
-              className="object-cover"
-            />
-          )}
-        </div>
-      </div>
-
-      {/* Name, duration and price */}
-      {featured ? (
-        <div className="flex items-baseline justify-between gap-4 border-b border-cream/10 pt-4 pb-[18px] lg:py-5">
-          <div>
-            <h3 className="font-serif text-[21px] text-cream lg:text-2xl 2xl:text-[28px]">{tour.name}</h3>
-            <div className="mt-[5px] text-xs text-muted lg:mt-1.5 lg:text-[12.5px] 2xl:text-[13.5px]">{formatDuration(tour)}</div>
-          </div>
-          <div className="text-[12.5px] whitespace-nowrap text-gold lg:text-[13px] 2xl:text-sm">{formatPrice(tour)}</div>
-        </div>
-      ) : (
-        <div className="border-b border-cream/10 pt-3 pb-[14px] lg:flex lg:items-baseline lg:justify-between lg:gap-3 lg:py-4">
-          <div>
-            <h3 className="font-serif text-base leading-[1.3] text-cream lg:text-lg lg:leading-normal 2xl:text-xl">{tour.name}</h3>
-            <div className="mt-1 text-[11.5px] text-muted lg:text-xs 2xl:text-[13px]">{formatDuration(tour)}</div>
-          </div>
-          <div className="mt-1.5 text-xs whitespace-nowrap text-gold lg:mt-0 lg:text-[12.5px] 2xl:text-[13.5px]">{formatPrice(tour)}</div>
+      {hasPhoto && (
+        <div className={cn("relative aspect-[3/2] overflow-hidden bg-charcoal", featured && "lg:aspect-auto lg:min-h-[400px]")}>
+          <Image
+            src={tour.image!}
+            alt=""
+            fill
+            sizes={featured ? "(min-width: 1024px) 55vw, 100vw" : "(min-width: 1024px) 30vw, (min-width: 768px) 50vw, 100vw"}
+            className="ease-lux object-cover transition-transform duration-800 group-hover:scale-[1.04]"
+          />
         </div>
       )}
+
+      <div className={cn("flex flex-1 flex-col p-6 md:p-7", featured && !hasPhoto && "lg:flex-row lg:items-end lg:justify-between lg:gap-12 lg:p-10", featured && hasPhoto && "lg:justify-center lg:p-10")}>
+        <div className={cn(featured && !hasPhoto && "lg:max-w-[560px]")}>
+          <div className="flex items-center justify-between">
+            <span className="font-serif text-[15px] text-gold tabular-nums">{String(index + 1).padStart(2, "0")}</span>
+            {featured && <span className="text-[10.5px] font-semibold tracking-[1.8px] text-gold uppercase">Most requested</span>}
+          </div>
+          <h3 className={cn("mt-5 font-serif leading-[1.2] text-cream", featured ? "text-[28px] lg:text-[36px]" : "text-[22px]")}>{tour.name}</h3>
+          <p className={cn("mt-3 text-pretty text-sand", featured ? "text-[14.5px] leading-[1.75]" : "line-clamp-3 text-[13.5px] leading-[1.7]")}>{tour.blurb}</p>
+        </div>
+
+        <div className={cn("mt-auto flex items-end justify-between gap-4 border-t border-cream/10 pt-5", featured && !hasPhoto ? "mt-8 lg:mt-0 lg:min-w-[300px] lg:flex-col lg:items-stretch lg:gap-5 lg:border-t-0 lg:border-l lg:pt-0 lg:pl-10" : "mt-7")}>
+          <div>
+            <div className="flex items-center gap-1.5 text-xs text-muted">
+              <Clock size={13} aria-hidden="true" />
+              {formatDuration(tour)}
+            </div>
+            <div className="mt-1.5 text-[15px] text-gold tabular-nums">{formatPrice(tour)}</div>
+          </div>
+          <span
+            className={cn(
+              "inline-flex items-center justify-center gap-1.5 rounded-full border px-4 py-2.5 text-[11px] font-semibold tracking-[1.4px] uppercase transition-colors duration-300",
+              featured ? "border-gold bg-gold text-dark group-hover:bg-gold-light" : "border-cream/25 text-cream group-hover:border-gold group-hover:bg-gold group-hover:text-dark",
+            )}
+          >
+            Request
+            <ArrowUpRight size={14} aria-hidden="true" />
+          </span>
+        </div>
+      </div>
     </Link>
   );
 }

@@ -11,8 +11,17 @@ export const env = {
     if (!value) throw new Error("DATABASE_URL is not set");
     return value;
   },
-  get databaseSsl() {
-    return read("DATABASE_SSL") === "true";
+  // TLS for the database connection, from DATABASE_SSL and DATABASE_SSL_CA:
+  //   unset / "false"  no TLS
+  //   "true"           TLS, verifying the server's certificate (against DATABASE_SSL_CA if given)
+  //   "no-verify"      TLS without verifying the certificate (what Supabase needs unless its CA is supplied)
+  // The same rules as scripts/lib/pg-connection.mjs.
+  get databaseSsl(): boolean | { rejectUnauthorized: false } | { ca: string } {
+    const mode = read("DATABASE_SSL")?.toLowerCase();
+    if (mode === "no-verify") return { rejectUnauthorized: false };
+    if (mode !== "true") return false;
+    const ca = read("DATABASE_SSL_CA")?.replace(/\\n/g, "\n");
+    return ca ? { ca } : true;
   },
   get sessionSecret() {
     const value = read("SESSION_SECRET");
