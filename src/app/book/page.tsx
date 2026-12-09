@@ -13,6 +13,9 @@ export const metadata: Metadata = {
   description: "Request a private tour or chauffeur ride. We review every request and reply with availability and pricing.",
 };
 
+// Destinations and vehicles are read from Postgres, so render per request instead of at build time
+export const dynamic = "force-dynamic";
+
 // Booking page: a request form, not an instant booking
 export default async function BookPage({ searchParams }: PageProps<"/book">) {
   const { destination } = await searchParams;

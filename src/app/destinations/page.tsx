@@ -9,6 +9,9 @@ export const metadata: Metadata = {
   description: "Private day tours from Lisbon to Sintra, Arrábida, Óbidos, Évora, Porto and beyond — filter by region and budget.",
 };
 
+// Destinations reads from Postgres, so render per request instead of at build time
+export const dynamic = "force-dynamic";
+
 // Destinations page: interactive map of tours around Portugal
 export default async function DestinationsPage() {
   const { tours, defaultId } = await getPublicDestinations();
