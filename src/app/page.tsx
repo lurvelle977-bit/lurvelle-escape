@@ -8,6 +8,9 @@ import Fleet from "@/sections/home/Fleet";
 import Hero from "@/sections/home/Hero";
 import TrustBar from "@/sections/home/TrustBar";
 
+// Experiences reads from Postgres, so render per request instead of at build time
+export const dynamic = "force-dynamic";
+
 // Home page: sections in the order of the design
 export default function HomePage() {
   return (
