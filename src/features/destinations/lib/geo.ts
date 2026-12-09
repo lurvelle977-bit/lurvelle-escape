@@ -35,16 +35,22 @@ export function getRoute(tour: Tour): DrivingRoute | undefined {
   return routes[tour.id];
 }
 
-// "123 km · 1 h 30 min from Lisbon", or the straight-line distance if no route was generated
-export function describeRoute(tour: Tour) {
-  if (isInCity(tour)) return "In the city";
+// Drive from Lisbon as display strings: "123 km" and "1 h 30 min". Null inside the city.
+// `time` and `seconds` are null when only a straight-line estimate exists (no generated route).
+export function getDrive(tour: Tour): { distance: string; time: string | null; seconds: number | null } | null {
+  if (isInCity(tour)) return null;
   const route = getRoute(tour);
   if (!route) {
     const km = Math.round(distanceInMeters(HOME_LOCATION.lat, HOME_LOCATION.lon, tour.lat, tour.lon) / 1000);
-    return `≈ ${km} km from Lisbon (straight line)`;
+    return { distance: `≈ ${km} km`, time: null, seconds: null };
   }
-  const km = Math.round(route.distance / 1000);
-  const hours = Math.floor(route.duration / 3600);
-  const minutes = Math.round((route.duration % 3600) / 60);
-  return `${km} km · ${hours ? `${hours} h ` : ""}${minutes} min from Lisbon`;
+  return { distance: `${Math.round(route.distance / 1000)} km`, time: formatDriveTime(route.duration), seconds: route.duration };
+}
+
+// "1 h 30 min", "41 min" or "2 h"
+export function formatDriveTime(seconds: number) {
+  const total = Math.round(seconds / 60);
+  const hours = Math.floor(total / 60);
+  const minutes = total % 60;
+  return [hours && `${hours} h`, (minutes || !hours) && `${minutes} min`].filter(Boolean).join(" ");
 }
