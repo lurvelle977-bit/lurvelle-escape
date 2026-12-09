@@ -13,10 +13,15 @@ import type { ImageUpload } from "../validation/upload";
 
 const CACHE_SECONDS = 3600;
 
+// Photos bundled in public/images/destinations, used until a picture is uploaded for the destination
+const LOCAL_DESTINATION_PHOTOS = new Set(["arrabida", "belem", "evora", "lisbon", "obidos", "porto", "sintra"]);
+const localDestinationImage = (slug: string) => (LOCAL_DESTINATION_PHOTOS.has(slug) ? `/images/destinations/${slug}.jpg` : null);
+
 export const getHomeExperiences = unstable_cache(
   async (): Promise<Experience[]> =>
     (await repo.listExperiences(db, { onlyActive: true })).map((e) => ({
       id: e.id,
+      slug: e.slug,
       name: e.title,
       blurb: e.description,
       cost: e.price,
@@ -37,7 +42,8 @@ export const getPublicDestinations = unstable_cache(
       mapLabel: d.mapLabel,
       durationHours: d.durationHours,
       cost: d.price,
-      image: d.imageUrl,
+      // An uploaded picture wins; otherwise fall back to the bundled photo for this destination, if there is one
+      image: d.imageUrl ?? localDestinationImage(d.slug),
       blurb: d.description,
       region: d.region,
       lon: d.lon,

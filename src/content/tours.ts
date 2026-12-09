@@ -6,6 +6,8 @@ export type Region = (typeof REGIONS)[number];
 // Card on the home page Experiences section
 export type Experience = {
   id: string;
+  // Destination slug used to prefill the booking form; null when the card has no matching destination
+  slug: string | null;
   name: string;
   blurb: string;
   // Starting price in euros; null shows "On request"
@@ -35,6 +37,7 @@ export type Tour = {
   // Label offset from the pin on the mobile SVG map
   mobileLabel: { dx: number; dy: number };
 };
+
 
 // Bespoke tour offered alongside the fixed tours
 export const customTour = { name: "Custom Private Tour", duration: "Flexible", price: "On request" };

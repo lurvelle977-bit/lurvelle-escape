@@ -9,6 +9,8 @@ const num = (value: unknown) => (value === null || value === undefined ? null : 
 
 export type ExperienceRecord = {
   id: string;
+  // Matches a destination slug when the experience can be booked directly; null for admin-created cards
+  slug: string | null;
   title: string;
   description: string;
   price: number | null;
@@ -21,6 +23,7 @@ export type ExperienceRecord = {
 
 const experience = (r: Record<string, unknown>): ExperienceRecord => ({
   id: r.id as string,
+  slug: (r.slug as string | null) ?? null,
   title: r.title as string,
   description: r.description as string,
   price: num(r.price),
