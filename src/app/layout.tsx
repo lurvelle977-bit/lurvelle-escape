@@ -1,21 +1,24 @@
 import type { Metadata } from "next";
-import { Inter, Playfair_Display } from "next/font/google";
+import localFont from "next/font/local";
 import { SITE_NAME, SITE_TAGLINE, SITE_URL } from "@/config/site";
 import "./globals.css";
 
+// Fonts are self-hosted (latin subset, variable weight) so builds don't depend on Google Fonts
 // Heading font
-const playfair = Playfair_Display({
+const playfair = localFont({
   variable: "--font-playfair",
-  subsets: ["latin"],
-  weight: ["400", "500", "600"],
-  style: ["normal", "italic"],
+  src: [
+    { path: "./fonts/playfair-display.woff2", weight: "400 600", style: "normal" },
+    { path: "./fonts/playfair-display-italic.woff2", weight: "400 600", style: "italic" },
+  ],
+  adjustFontFallback: "Times New Roman",
 });
 
 // Body font
-const inter = Inter({
+const inter = localFont({
   variable: "--font-inter",
-  subsets: ["latin"],
-  weight: ["400", "500", "600", "700"],
+  src: "./fonts/inter.woff2",
+  weight: "400 700",
 });
 
 export const metadata: Metadata = {
