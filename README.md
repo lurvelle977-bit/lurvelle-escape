@@ -47,6 +47,24 @@ Customers send a **booking request** (`/book`). It is stored as `PENDING`, never
 4. In `/admin/resources` add your vehicles and drivers. Availability checks and the confirm step use them.
 5. Optional: configure email (Resend) and WhatsApp. Without them, notifications are recorded as `SKIPPED` in `notification_log` and shown on the booking, never as sent.
 
+### Moving the database to Supabase
+
+`npm run db:supabase` moves the whole database (the schema, every row) from the database in `DATABASE_URL` to a Supabase project. It only ever **reads** from the old database.
+
+1. Create a Supabase project. Under *Project Settings → Database → Connection string* copy the **session pooler** string (port 5432, works over IPv4) or the **direct connection** string. Not the transaction pooler (6543): the migration needs a session.
+2. Add it to `.env.local` as `SUPABASE_DATABASE_URL` (see `.env.example`). Leave `DATABASE_URL` as it is: that is the database it copies from.
+3. Look first: `npm run db:supabase -- --dry-run` checks both databases and prints what it would do, writing nothing.
+4. Run it: `npm run db:supabase`. It builds the schema, copies every table in **one transaction**, checks row counts and a checksum of every table before committing (any problem rolls everything back and leaves Supabase unchanged), then locks the tables down.
+5. Switch the app: set `DATABASE_URL` to the Supabase connection string (on Vercel the transaction pooler, port 6543, suits serverless) and `DATABASE_SSL=no-verify`, or `DATABASE_SSL=true` with `DATABASE_SSL_CA` set to Supabase's CA certificate to verify the server. Redeploy and check the site and `/admin`. Keep the old database until you are sure.
+
+Worth knowing:
+
+- **Starter rows.** The migrations insert default destinations, experiences and pricing tiers. The copy replaces them with your real, admin-edited rows.
+- **Re-running.** The copy stops if Supabase already holds data; `--replace` overwrites it. `--help` lists every option.
+- **Row-level security.** Supabase serves the `public` schema over a REST API that anyone with the public key can call. The script turns on row-level security (with no policies) and revokes the `anon` and `authenticated` roles, so that API sees nothing; this app connects as the database owner and is unaffected. After adding tables in a later migration, run `npm run db:supabase -- --lockdown-only`.
+- **Pictures** live in Cloudinary, not the database. Only the few legacy pictures stored as bytes in `resource_images` are copied.
+- **Not verified against a real Supabase project.** It was tested end to end against local PostgreSQL databases that stand in for both sides (including a forced failure to prove the rollback). Run `--dry-run` first.
+
 ### Lifecycle
 
 `PENDING → UNDER_REVIEW → (ALTERNATIVE_PROPOSED →) QUOTED → QUOTE_ACCEPTED → PAYMENT_PENDING → PAYMENT_RECEIVED → CONFIRMED → SCHEDULED → COMPLETED`.

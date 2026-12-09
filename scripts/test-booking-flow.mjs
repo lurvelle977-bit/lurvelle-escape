@@ -5,6 +5,7 @@
 //
 // Start the server with the same SESSION_SECRET and BOOKING_RATE_LIMIT=1000 (the test submits many bookings from one IP).
 import pg from "pg";
+import { sslOption } from "./lib/pg-connection.mjs";
 
 const BASE = process.env.BASE_URL ?? "http://localhost:3000";
 const SECRET = process.env.SESSION_SECRET;
@@ -33,7 +34,7 @@ async function api(method, path, body, { auth = true, headers = {} } = {}) {
   return { status: res.status, json };
 }
 
-const db = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: process.env.DATABASE_SSL === "true" ? true : undefined });
+const db = new pg.Client({ connectionString: process.env.DATABASE_URL, ssl: sslOption(process.env.DATABASE_SSL, process.env.DATABASE_SSL_CA) });
 await db.connect();
 const future = (days) => new Date(Date.now() + days * 864e5).toISOString().slice(0, 10);
 

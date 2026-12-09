@@ -8,7 +8,7 @@ function getPool(): Pool {
   if (!globalForPool.__pgPool) {
     globalForPool.__pgPool = new Pool({
       connectionString: env.databaseUrl,
-      ssl: env.databaseSsl ? true : undefined,
+      ssl: env.databaseSsl || undefined,
       max: 10,
     });
     globalForPool.__pgPool.on("error", (error) => console.error("[db] idle client error", error));

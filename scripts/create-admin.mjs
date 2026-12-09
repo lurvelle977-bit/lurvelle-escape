@@ -2,6 +2,7 @@
 // Usage: ADMIN_EMAIL=you@example.com ADMIN_NAME="Your Name" ADMIN_PASSWORD='a long passphrase' npm run admin:create
 import pg from "pg";
 import { hashPassword } from "../src/server/auth/password.ts";
+import { sslOption } from "./lib/pg-connection.mjs";
 
 const { ADMIN_EMAIL, ADMIN_NAME, ADMIN_PASSWORD, DATABASE_URL } = process.env;
 
@@ -14,7 +15,7 @@ if (ADMIN_PASSWORD.length < 8) {
   process.exit(1);
 }
 
-const client = new pg.Client({ connectionString: DATABASE_URL, ssl: process.env.DATABASE_SSL === "true" ? true : undefined });
+const client = new pg.Client({ connectionString: DATABASE_URL, ssl: sslOption(process.env.DATABASE_SSL, process.env.DATABASE_SSL_CA) });
 await client.connect();
 try {
   const hash = await hashPassword(ADMIN_PASSWORD);

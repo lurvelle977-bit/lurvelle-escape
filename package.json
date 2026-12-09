@@ -11,6 +11,7 @@
     "routes": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/generate-routes.mjs",
     "images:migrate": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/migrate-images.mjs",
     "db:migrate": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/migrate.mjs",
+    "db:supabase": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/migrate-to-supabase.mjs",
     "admin:create": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/create-admin.mjs",
     "test:flow": "node --env-file-if-exists=.env.local --env-file-if-exists=.env scripts/test-booking-flow.mjs"
   },
