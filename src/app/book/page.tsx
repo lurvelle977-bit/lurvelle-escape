@@ -11,6 +11,7 @@ import { getPublicDestinations } from "@/server/services/content.service";
 export const metadata: Metadata = {
   title: "Book a tour or ride",
   description: "Request a private tour or chauffeur ride. We review every request and reply with availability and pricing.",
+  alternates: { canonical: "/book" },
 };
 
 // Destinations and vehicles are read from Postgres, so render per request instead of at build time

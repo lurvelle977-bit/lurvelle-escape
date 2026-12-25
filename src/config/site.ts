@@ -5,6 +5,10 @@ import { Clock, Mail, MapPin, Phone, type LucideIcon } from "lucide-react";
 
 export const SITE_NAME = "Lurvelle Escapes";
 export const SITE_URL = process.env.NEXT_PUBLIC_SITE_URL || "http://localhost:3000";
+// Staging copies (staging.*) ask crawlers to stay away, so they never compete with the live site
+export const IS_STAGING = new URL(SITE_URL).hostname.startsWith("staging.");
+// Absolute URL of a page or asset on this site
+export const absoluteUrl = (path: string) => new URL(path, SITE_URL).toString();
 export const SITE_TAGLINE = "Private tours and executive transfers with professional drivers — quiet comfort from door to door.";
 
 // PLACEHOLDER — replace before launch
